@@ -52,9 +52,6 @@ export interface Log {
   data?: any;
 }
 
-// Active session tokens
-export const sessionTokens: Map<string, SessionToken> = new Map();
-
 // Generate RSA keys for banks
 const bankAKeys = generateRSAKeyPair();
 const bankBKeys = generateRSAKeyPair();
@@ -163,25 +160,24 @@ export function getAllUsers(): User[] {
   return users.map(u => ({ ...u, password: '***', privateKey: '***' }));
 }
 
-// Session token management
+// Session token management (JWT-based for Vercel serverless)
 export function createSessionToken(userId: string): SessionToken {
   const { generateSessionToken } = require('./crypto');
   const token = generateSessionToken(userId);
-  sessionTokens.set(token.token, token);
   addLog('success', 'auth', `Session token created for user ${userId}`);
   return token;
 }
 
 export function validateToken(token: string): SessionToken | null {
-  const sessionToken = sessionTokens.get(token);
+  const { decodeSessionToken, validateSessionToken } = require('./crypto');
+  const sessionToken = decodeSessionToken(token);
+  
   if (!sessionToken) {
     addLog('warn', 'auth', 'Invalid token');
     return null;
   }
   
-  const { validateSessionToken } = require('./crypto');
   if (!validateSessionToken(sessionToken)) {
-    sessionTokens.delete(token);
     addLog('warn', 'auth', 'Token expired');
     return null;
   }
@@ -190,7 +186,8 @@ export function validateToken(token: string): SessionToken | null {
 }
 
 export function revokeToken(token: string): void {
-  sessionTokens.delete(token);
+  // JWT tokens are stateless, so we just log the revocation
+  // In production, you'd add this to a blacklist database
   addLog('info', 'auth', 'Session token revoked');
 }
 

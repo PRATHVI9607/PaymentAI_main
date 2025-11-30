@@ -75,11 +75,16 @@ export function verifySignature(data: string, signature: string, publicKey: stri
   return verify.verify(publicKey, signature, 'base64');
 }
 
-// Generate session token
+// Generate JWT session token (stateless for Vercel)
 export function generateSessionToken(userId: string): SessionToken {
-  const token = crypto.randomBytes(32).toString('hex');
   const timestamp = Date.now();
   const expiresAt = timestamp + 24 * 60 * 60 * 1000; // 24 hours
+  
+  // Create a simple JWT-like token: base64(userId:expiresAt:signature)
+  const payload = `${userId}:${expiresAt}`;
+  const secret = process.env.JWT_SECRET || 'paymentai-secret-key-change-in-production';
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  const token = Buffer.from(`${payload}:${signature}`).toString('base64');
 
   return {
     token,
@@ -89,9 +94,33 @@ export function generateSessionToken(userId: string): SessionToken {
   };
 }
 
-// Validate session token
+// Validate JWT session token
 export function validateSessionToken(token: SessionToken): boolean {
   return Date.now() < token.expiresAt;
+}
+
+// Decode and verify JWT token
+export function decodeSessionToken(token: string): SessionToken | null {
+  try {
+    const decoded = Buffer.from(token, 'base64').toString('utf-8');
+    const [userId, expiresAtStr, signature] = decoded.split(':');
+    
+    if (!userId || !expiresAtStr || !signature) return null;
+    
+    // Verify signature
+    const payload = `${userId}:${expiresAtStr}`;
+    const secret = process.env.JWT_SECRET || 'paymentai-secret-key-change-in-production';
+    const expectedSignature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+    
+    if (signature !== expectedSignature) return null;
+    
+    const expiresAt = parseInt(expiresAtStr);
+    const timestamp = expiresAt - (24 * 60 * 60 * 1000);
+    
+    return { token, userId, timestamp, expiresAt };
+  } catch (err) {
+    return null;
+  }
 }
 
 // Hash password
